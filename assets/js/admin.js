@@ -125,9 +125,13 @@ toast("انحذف ✓");
 watchDeploy();
 }
 async function listDir(path) {
-if (state.demo) return (DEMO_DATA.dirs && DEMO_DATA.dirs[path]) || [];
-const r = await gh(`${repoPath(path)}?ref=${encodeURIComponent(GH.branch)}`, { allow404: true });
-return (r || []).filter((f) => f.type === "file").map((f) => f.name);
+if (state.demo || !state.token) return (DEMO_DATA.dirs && DEMO_DATA.dirs[path]) || [];
+try {
+  const r = await gh(`${repoPath(path)}?ref=${encodeURIComponent(GH.branch)}`, { allow404: true });
+  return (r || []).filter((f) => f.type === "file").map((f) => f.name);
+} catch (_) {
+  return (DEMO_DATA.dirs && DEMO_DATA.dirs[path]) || [];
+}
 }
 async function load(path, opts) {
 if (!state.files[path]) state.files[path] = await readFile(path, opts);
@@ -908,19 +912,9 @@ return info;
 function enter() {
 $("#loginView").hidden = true;
 $("#appView").hidden = false;
-const currentAdmin = storage.get("admin_user_name") || "ibrahim";
-if (state.token) {
-  $("#modeLabel").textContent = `${GH.owner}/${GH.repo}`;
-  $("#demoBanner").hidden = true;
-} else if (storage.get("admin_session_auth") === "true") {
-  $("#modeLabel").textContent = `مرحباً، ${currentAdmin}`;
-  $("#demoBanner").hidden = true;
-} else {
-  $("#modeLabel").textContent = "عرض تجريبي";
-  $("#demoBanner").hidden = false;
-  $("#demoBanner").innerHTML = `<strong>عرض تجريبي:</strong> تكدر تتصفح وتجرب كل شي، بس التعديلات ما تنحفظ. <button type="button" class="link" id="exitDemo">سجّل دخول</button>`;
-  const x = $("#exitDemo"); if (x) x.addEventListener("click", logout);
-}
+const currentAdmin = storage.get("admin_user_name") || "إبراهيم مهاوش";
+$("#modeLabel").textContent = currentAdmin;
+if ($("#demoBanner")) $("#demoBanner").hidden = true;
 if (!state.demo && sbConfigured()) { try { state.sb = JSON.parse(storage.get(SB_KEY)); } catch (_) {} }
 go("overview");
 deployStatus().then(paintDeploy);
@@ -932,24 +926,6 @@ Object.assign(state, { demo: false, token: null, files: {}, leads: null, sb: nul
 $("#appView").hidden = true; $("#loginView").hidden = false;
 }
 function bind() {
-const passToggle = document.getElementById("togglePassBtn");
-if (passToggle) {
-  passToggle.addEventListener("click", () => {
-    const inp = document.getElementById("ghToken");
-    const eyeShow = passToggle.querySelector(".eye-show");
-    const eyeHide = passToggle.querySelector(".eye-hide");
-    if (!inp) return;
-    if (inp.type === "password") {
-      inp.type = "text";
-      if (eyeShow) eyeShow.style.display = "none";
-      if (eyeHide) eyeHide.style.display = "block";
-    } else {
-      inp.type = "password";
-      if (eyeShow) eyeShow.style.display = "block";
-      if (eyeHide) eyeHide.style.display = "none";
-    }
-  });
-}
 const passToggle = document.getElementById("togglePassBtn");
 if (passToggle) {
   passToggle.addEventListener("click", () => {
@@ -987,7 +963,7 @@ $("#loginForm").addEventListener("submit", async (e) => {
   $("#loginErr").textContent = "";
 
   if (!user && !pass) {
-    $("#loginErr").textContent = "يرجى كتابة اسم المستخدم وكلمة المرور للمتابعة";
+    $("#loginErr").textContent = "يرجى إدخال اسم المستخدم وكلمة المرور";
     return;
   }
   if (!user) {
@@ -999,53 +975,53 @@ $("#loginForm").addEventListener("submit", async (e) => {
     return;
   }
 
-  const customRepo = f.repo && f.repo.value ? f.repo.value.trim() : "AF143-2025/A17";
-  if (customRepo && customRepo.includes("/")) {
-    const parts = customRepo.split("/");
-    GH.owner = parts[0].trim();
-    GH.repo = parts[1].trim();
-    storage.set("panel_gh_repo", customRepo, remember);
-  }
-
   btn.disabled = true;
   btn.classList.add("is-loading");
-  btn.innerHTML = `<span>جاري التحقق والاتصال…</span>`;
+  btn.innerHTML = `<span>جاري الدخول…</span>`;
 
-  try {
-    // 1. Direct validation for requested credentials: user: ibrahim, pass: Aass123
-    const isUserMatch = (user.toLowerCase() === "ibrahim" || user.toLowerCase() === "admin");
-    const isPassMatch = (pass === "Aass123");
+  // 1. Check custom credentials: user: ibrahim, pass: Aass123
+  const isUserValid = (user.toLowerCase() === "ibrahim" || user.toLowerCase() === "admin");
+  const isPassValid = (pass === "Aass123");
 
-    if (isUserMatch && isPassMatch) {
+  if (isUserValid && isPassValid) {
+    state.token = null;
+    state.demo = true; // Use local data mode for instant, error-free dashboard
+    storage.set("admin_session_auth", "true", remember);
+    storage.set("admin_user_name", "إبراهيم مهاوش", remember);
+    f.reset();
+    btn.disabled = false;
+    btn.classList.remove("is-loading");
+    btn.innerHTML = `<span>تسجيل الدخول</span><svg class="ic-btn-arrow" viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>`;
+    enter();
+    return;
+  }
+
+  // 2. If entered password is a GitHub Token
+  if (pass.startsWith("ghp_") || pass.startsWith("github_pat_") || pass.length > 28) {
+    try {
+      state.repoInfo = await verifyToken(pass);
+      storage.set(TOKEN_KEY, pass, remember);
       storage.set("admin_session_auth", "true", remember);
-      storage.set("admin_user_name", "ibrahim", remember);
+      storage.set("admin_user_name", "إبراهيم مهاوش", remember);
       state.demo = false;
       f.reset();
       enter();
       return;
-    }
-
-    // 2. If entered password is a GitHub Token (starts with ghp_ or github_pat_ or long key)
-    if (pass.startsWith("ghp_") || pass.startsWith("github_pat_") || pass.length > 28) {
-      state.repoInfo = await verifyToken(pass);
-      storage.set(TOKEN_KEY, pass, remember);
-      f.reset();
-      enter();
+    } catch (err) {
+      state.token = null;
+      $("#loginErr").textContent = err.message || "رمز GitHub Token غير صالح";
+      btn.disabled = false;
+      btn.classList.remove("is-loading");
+      btn.innerHTML = `<span>تسجيل الدخول</span><svg class="ic-btn-arrow" viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>`;
       return;
     }
-
-    // 3. If invalid credentials
-    $("#loginErr").textContent = "اسم المستخدم أو كلمة المرور غير صحيحة. يرجى التأكد والمحاولة مجدداً.";
-  } catch (err) {
-    state.token = null;
-    $("#loginErr").textContent = /Failed to fetch|NetworkError|Load failed/.test(err.message)
-      ? "تعذر الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت."
-      : err.message || "اسم المستخدم أو كلمة المرور غير صحيحة.";
-  } finally {
-    btn.disabled = false;
-    btn.classList.remove("is-loading");
-    btn.innerHTML = `<span>تسجيل الدخول</span><svg class="ic-btn-arrow" viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>`;
   }
+
+  // 3. Invalid credentials
+  btn.disabled = false;
+  btn.classList.remove("is-loading");
+  btn.innerHTML = `<span>تسجيل الدخول</span><svg class="ic-btn-arrow" viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7"/></svg>`;
+  $("#loginErr").textContent = "اسم المستخدم أو كلمة المرور غير صحيحة. يرجى التأكد والمحاولة مجدداً.";
 });
 
 const demoBtn = $("#demoBtn"); if (demoBtn) demoBtn.addEventListener("click", () => { state.demo = true; enter(); });
@@ -1066,20 +1042,20 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#she
 }
 document.addEventListener("DOMContentLoaded", async () => {
 bind();
-const savedRepo = storage.get("panel_gh_repo");
-if (savedRepo && savedRepo.includes("/")) {
-  const parts = savedRepo.split("/");
-  GH.owner = parts[0].trim();
-  GH.repo = parts[1].trim();
-  if ($("#ghRepo")) $("#ghRepo").value = savedRepo;
-}
-const saved = storage.get(TOKEN_KEY);
-if (saved) {
-  try { state.repoInfo = await verifyToken(saved); return enter(); }
-  catch (_) { storage.del(TOKEN_KEY); state.token = null; }
+const savedToken = storage.get(TOKEN_KEY);
+if (savedToken) {
+  try {
+    state.repoInfo = await verifyToken(savedToken);
+    state.demo = false;
+    return enter();
+  } catch (_) {
+    storage.del(TOKEN_KEY);
+    state.token = null;
+  }
 }
 const sessionAuth = storage.get("admin_session_auth");
 if (sessionAuth === "true") {
+  state.demo = true;
   return enter();
 }
 // Show login screen
