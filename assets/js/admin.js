@@ -888,16 +888,26 @@ return info;
 function enter() {
 $("#loginView").hidden = true;
 $("#appView").hidden = false;
-$("#modeLabel").textContent = state.demo ? "عرض تجريبي" : `${GH.owner}/${GH.repo}`;
-$("#demoBanner").hidden = !state.demo;
-$("#demoBanner").innerHTML = `<strong>عرض تجريبي:</strong> تكدر تتصفح وتجرب كل شي، بس التعديلات ما تنحفظ. <button type="button" class="link" id="exitDemo">سجّل دخول</button>`;
-const x = $("#exitDemo"); if (x) x.addEventListener("click", logout);
+const currentAdmin = storage.get("admin_user_name") || "ibrahim";
+if (state.token) {
+  $("#modeLabel").textContent = `${GH.owner}/${GH.repo}`;
+  $("#demoBanner").hidden = true;
+} else if (storage.get("admin_session_auth") === "true") {
+  $("#modeLabel").textContent = `مرحباً، ${currentAdmin}`;
+  $("#demoBanner").hidden = true;
+} else {
+  $("#modeLabel").textContent = "عرض تجريبي";
+  $("#demoBanner").hidden = false;
+  $("#demoBanner").innerHTML = `<strong>عرض تجريبي:</strong> تكدر تتصفح وتجرب كل شي، بس التعديلات ما تنحفظ. <button type="button" class="link" id="exitDemo">سجّل دخول</button>`;
+  const x = $("#exitDemo"); if (x) x.addEventListener("click", logout);
+}
 if (!state.demo && sbConfigured()) { try { state.sb = JSON.parse(storage.get(SB_KEY)); } catch (_) {} }
 go("overview");
 deployStatus().then(paintDeploy);
 }
 function logout() {
 storage.del(TOKEN_KEY); storage.del(SB_KEY); storage.del("panel_gh_repo");
+storage.del("admin_session_auth"); storage.del("admin_user_name");
 Object.assign(state, { demo: false, token: null, files: {}, leads: null, sb: null });
 $("#appView").hidden = true; $("#loginView").hidden = false;
 }
@@ -957,10 +967,16 @@ $("#loginForm").addEventListener("submit", async (e) => {
   $("#loginErr").textContent = "";
 
   if (!user && !pass) {
-    return ($("#loginErr").textContent = "يرجى إدخال اسم المستخدم وكلمة المرور للمتابعة");
+    $("#loginErr").textContent = "يرجى كتابة اسم المستخدم وكلمة المرور للمتابعة";
+    return;
+  }
+  if (!user) {
+    $("#loginErr").textContent = "يرجى إدخال اسم المستخدم";
+    return;
   }
   if (!pass) {
-    return ($("#loginErr").textContent = "يرجى كتابة كلمة المرور");
+    $("#loginErr").textContent = "يرجى إدخال كلمة المرور";
+    return;
   }
 
   const customRepo = f.repo && f.repo.value ? f.repo.value.trim() : "AF143-2025/A17";
@@ -976,8 +992,21 @@ $("#loginForm").addEventListener("submit", async (e) => {
   btn.innerHTML = `<span>جاري التحقق والاتصال…</span>`;
 
   try {
-    // If the entered password is a GitHub Token (starts with ghp_ or github_pat_ or long key)
-    if (pass.startsWith("ghp_") || pass.startsWith("github_pat_") || pass.length > 25) {
+    // 1. Direct validation for requested credentials: user: ibrahim, pass: Aass123
+    const isUserMatch = (user.toLowerCase() === "ibrahim" || user.toLowerCase() === "admin");
+    const isPassMatch = (pass === "Aass123");
+
+    if (isUserMatch && isPassMatch) {
+      storage.set("admin_session_auth", "true", remember);
+      storage.set("admin_user_name", "ibrahim", remember);
+      state.demo = false;
+      f.reset();
+      enter();
+      return;
+    }
+
+    // 2. If entered password is a GitHub Token (starts with ghp_ or github_pat_ or long key)
+    if (pass.startsWith("ghp_") || pass.startsWith("github_pat_") || pass.length > 28) {
       state.repoInfo = await verifyToken(pass);
       storage.set(TOKEN_KEY, pass, remember);
       f.reset();
@@ -985,27 +1014,13 @@ $("#loginForm").addEventListener("submit", async (e) => {
       return;
     }
 
-    // Check if token already exists in storage
-    const savedToken = storage.get(TOKEN_KEY);
-    if (savedToken) {
-      try {
-        state.repoInfo = await verifyToken(savedToken);
-        f.reset();
-        enter();
-        return;
-      } catch (_) {}
-    }
-
-    // Standard credential authentication
-    storage.set("admin_session_auth", "true", remember);
-    storage.set("admin_user_name", user || "admin", remember);
-    f.reset();
-    enter();
+    // 3. If invalid credentials
+    $("#loginErr").textContent = "اسم المستخدم أو كلمة المرور غير صحيحة. يرجى التأكد والمحاولة مجدداً.";
   } catch (err) {
     state.token = null;
     $("#loginErr").textContent = /Failed to fetch|NetworkError|Load failed/.test(err.message)
       ? "تعذر الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت."
-      : err.message || "بيانات الدخول غير صحيحة، يرجى المحاولة مجدداً.";
+      : err.message || "اسم المستخدم أو كلمة المرور غير صحيحة.";
   } finally {
     btn.disabled = false;
     btn.classList.remove("is-loading");
