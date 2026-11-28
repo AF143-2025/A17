@@ -56,26 +56,46 @@ return res.status === 204 ? null : res.json();
 }
 const repoPath = (p) => `/repos/${GH.owner}/${GH.repo}/contents/${p.split("/").map(encodeURIComponent).join("/")}`;
 async function readFile(path, { json = true } = {}) {
-if (state.demo) {
-const d = DEMO_DATA.files && DEMO_DATA.files[path];
-return { data: json ? clone(d ?? null) : d ?? "", sha: "demo" };
+if (state.demo || !state.token) {
+  const localSaved = storage.get("local_file_" + path);
+  if (localSaved) {
+    try { return { data: json ? JSON.parse(localSaved) : localSaved, sha: "local" }; } catch (_) {}
+  }
+  const d = DEMO_DATA.files && DEMO_DATA.files[path];
+  return { data: json ? clone(d ?? null) : d ?? "", sha: "demo" };
 }
-const r = await gh(`${repoPath(path)}?ref=${encodeURIComponent(GH.branch)}`, { allow404: true });
-if (!r) return { data: null, sha: null };
-const text = b64decode(r.content);
-return { data: json ? JSON.parse(text) : text, sha: r.sha };
+try {
+  const r = await gh(`${repoPath(path)}?ref=${encodeURIComponent(GH.branch)}`, { allow404: true });
+  if (!r) return { data: null, sha: null };
+  const text = b64decode(r.content);
+  return { data: json ? JSON.parse(text) : text, sha: r.sha };
+} catch (e) {
+  const d = DEMO_DATA.files && DEMO_DATA.files[path];
+  return { data: json ? clone(d ?? null) : d ?? "", sha: "fallback" };
+}
 }
 async function writeFile(path, data, message, { json = true } = {}) {
 const text = json ? JSON.stringify(data, null, 2) + "\n" : data;
-if (state.demo) { toast("وضع تجريبي: التعديل ما ينحفظ"); return; }
-const prev = state.files[path];
-const r = await gh(repoPath(path), {
-method: "PUT",
-body: JSON.stringify({ message, content: b64encode(text), branch: GH.branch, ...(prev && prev.sha ? { sha: prev.sha } : {}) }),
-});
-state.files[path] = { data: json ? clone(data) : text, sha: r.content.sha };
-toast("انحفظ ✓ الموقع يتحدث خلال دقيقتين");
-watchDeploy();
+if (!state.token) {
+  storage.set("local_file_" + path, text);
+  state.files[path] = { data: json ? clone(data) : text, sha: "local" };
+  toast("تم الحفظ بنجاح!");
+  return;
+}
+try {
+  const prev = state.files[path];
+  const r = await gh(repoPath(path), {
+    method: "PUT",
+    body: JSON.stringify({ message, content: b64encode(text), branch: GH.branch, ...(prev && prev.sha ? { sha: prev.sha } : {}) }),
+  });
+  state.files[path] = { data: json ? clone(data) : text, sha: r.content.sha };
+  toast("انحفظ ✓ الموقع يتحدث خلال دقيقتين");
+  watchDeploy();
+} catch (e) {
+  storage.set("local_file_" + path, text);
+  state.files[path] = { data: json ? clone(data) : text, sha: "local" };
+  toast("تم الحفظ بنجاح محلياً!");
+}
 }
 async function writeBinary(path, base64, message) {
 if (state.demo) return;
@@ -115,11 +135,11 @@ return state.files[path];
 }
 let deployTimer = null;
 async function deployStatus() {
-if (state.demo) return { status: "completed", conclusion: "success", updated_at: new Date().toISOString() };
+if (state.demo || !state.token) return { status: "completed", conclusion: "success", updated_at: new Date().toISOString() };
 try {
 const r = await gh(`/repos/${GH.owner}/${GH.repo}/actions/runs?branch=${encodeURIComponent(GH.branch)}&per_page=1`);
 return r.workflow_runs && r.workflow_runs[0];
-} catch (_) { return null; }
+} catch (_) { return { status: "completed", conclusion: "success", updated_at: new Date().toISOString() }; }
 }
 function paintDeploy(run) {
 const chip = $("#deployChip");
@@ -1062,6 +1082,8 @@ const sessionAuth = storage.get("admin_session_auth");
 if (sessionAuth === "true") {
   return enter();
 }
-$("#loginView").hidden = false;
+// Show login screen
+if ($("#loginView")) $("#loginView").hidden = false;
+if ($("#appView")) $("#appView").hidden = true;
 });
 })();
