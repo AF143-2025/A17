@@ -597,3 +597,35 @@ html[dir="ltr"] .btn-login:hover .ic-btn-arrow {
   margin-top: 1.75rem;
   user-select: none;
 }
+
+
+/* Minimalist Ultra-Clean Login Card adjustments */
+.login-card {
+  width: min(100%, 420px) !important;
+  padding: 2.75rem 2.2rem 2.5rem !important;
+}
+
+.login-header .logo {
+  margin-bottom: 0.5rem !important;
+}
+
+.login-header .login-title {
+  font-size: 1.6rem !important;
+  margin: 0.5rem 0 0 !important;
+}
+
+.login-form {
+  margin-top: 1.5rem !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 1.1rem !important;
+}
+
+.login-options {
+  margin: 0.1rem 0 0.4rem !important;
+}
+
+.btn-login {
+  margin-top: 0.35rem !important;
+  height: 52px !important;
+}

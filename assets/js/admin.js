@@ -1048,7 +1048,7 @@ $("#loginForm").addEventListener("submit", async (e) => {
   }
 });
 
-$("#demoBtn").addEventListener("click", () => { state.demo = true; enter(); });
+const demoBtn = $("#demoBtn"); if (demoBtn) demoBtn.addEventListener("click", () => { state.demo = true; enter(); });
 $("#logoutBtn").addEventListener("click", logout);
 document.addEventListener("click", (e) => {
 const nav = e.target.closest("[data-view]");
